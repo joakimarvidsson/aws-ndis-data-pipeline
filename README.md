@@ -1,5 +1,9 @@
 # AWS NDIS Data Pipeline
 
+> **Portfolio demo** using **public open data** only (data.gov.au / NDIS research extracts).
+> This is not employer code and contains no private NDIS participant data.
+> Secrets scan clean before publication; do not commit AWS keys or `.tfstate`.
+
 This repository showcases a very simple end-to-end data engineering project using AWS, Spark, Databricks, and Tableau to process and analyze open data related to the National Disability Insurance Scheme (NDIS). The project demonstrates:
 
 1. **Infrastructure as Code** (Terraform or manual AWS setup) to create Amazon S3 buckets for raw and processed data.  
