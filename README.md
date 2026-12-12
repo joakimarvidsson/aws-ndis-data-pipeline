@@ -1,99 +1,63 @@
-# AWS NDIS Data Pipeline
+# NDIS open data pipeline
 
-> **Portfolio demo** using **public open data** only (data.gov.au / NDIS research extracts).
-> This is not employer code and contains no private NDIS participant data.
-> Secrets scan clean before publication; do not commit AWS keys or `.tfstate`.
+[![Pipeline checks](https://github.com/joakimarvidsson/aws-ndis-data-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/joakimarvidsson/aws-ndis-data-pipeline/actions/workflows/ci.yml)
 
-This repository showcases a very simple end-to-end data engineering project using AWS, Spark, Databricks, and Tableau to process and analyze open data related to the National Disability Insurance Scheme (NDIS). The project demonstrates:
+How do you replay a public data release without counting records twice or silently replacing good data with a broken extract? This repository demonstrates the publication boundary locally and explores how to stage larger extracts in S3 for Spark.
 
-1. **Infrastructure as Code** (Terraform or manual AWS setup) to create Amazon S3 buckets for raw and processed data.  
-2. **Batch ETL** scripts in Python to ingest, clean, and transform NDIS-related CSVs from data.gov.au into a unified dataset.  
-3. **Spark & Databricks** transformations for large-scale analytics, including a small predictive model using Spark MLlib.  
-4. **Dashboards** in both Databricks built-in visualizations and Tableau for final data presentation.
+## Run the offline snapshot
 
----
+From the repository root with Python 3.11 or newer, run these commands. The sample uses only the standard library and needs no AWS credentials.
 
-## Architecture Overview
-
-```text
-             +-----------------------------+
-             |   dataresearch.ndis.gov.au  |
-             |        (NDIS Datasets)      |
-             +-------+---------------------+
-                     |
-                     v (CSV)
-+-------------------+   +--------------+   +---------------------+   +---------------------+
-| Terraform/Manual |   | AWS S3 (Raw)  |-->| Python ETL / Spark  |-->| AWS S3 (Processed)  |
-|   AWS Setup      |   | e.g. raw_...  |   | Transformations     |   | e.g. processed_...  |
-+-------------------+   +--------------+   +---------------------+   +---------------------+
-      | (Parquet)
-      v
-Databricks or Local
-Spark ML + Dashboard
-(Predictive Model)
-
-
-1. Data is downloaded from public NDIS data sources on dataresearch.ndis.gov.au.  
-2. Batch ETL Python scripts ingest data into a raw S3 bucket.  
-3. Transformation jobs (Python or Spark) clean & unify data in a processed S3 bucket.  
-4. Optionally, a predictive model is built with Spark ML, and dashboards are generated in Databricks or Tableau.
-```
----
-
-## Prerequisites
-
-1. **AWS Account** with permission to create S3 buckets and IAM roles/policies.  
-2. **Terraform** (optional) for automated infrastructure. Alternatively, you can manually create the S3 buckets.  
-3. **Python 3.8+**  
-4. **PySpark** (if running transformations locally) or a **Databricks** workspace (optional).  
-5. **Tableau** or **PowerBI** (optional) for building dashboards externally.  
-
----
-
-## Infrastructure Deployment
-
-1. **Clone** this repository:
-   ```bash
-   git clone https://github.com/joakimarvidsson/aws-ndis-data-pipeline.git
-   cd aws-ndis-data-pipeline
-   ```
-
-2.	If using Terraform, navigate to the infrastructure folder:
-   ```bash
-  cd infrastructure
-  terraform init
-  terraform plan
-  terraform apply
+```sh
+python3 -m src.sample
+python3 -m unittest discover -s tests -v
 ```
 
-## Data Ingestion & ETL
+Expected output is `Published 8 rows to outputs/participants.csv`. The tests replay reordered duplicates and verify that malformed inputs and conflicting updates leave the last successful output intact.
 
-1.	Install Python dependencies:
-  ```bash
-  pip install -r requirements.txt
+### What one row means
+
+The [sample](data/sample_ndis_data.csv) contains the first eight aggregate records from the [National Disability Insurance Agency extract](https://dataresearch.ndis.gov.au/media/4144/download?attachment) for 30 September 2024. It covers the national 0–6 age band for two disability groups. The source provides the data, and the repository's MIT license applies to the code.
+
+The ABI group has 125 active participants across all support classes. The Capital, Core and CapacityBuilding rows overlap. Adding those counts would count some participants more than once. Keep the source's `ALL` row when reporting the total.
+
+[The loader](src/sample.py) validates the exact header, snapshot date, national scope, budget format and participant count. It removes thousands separators and keys each record by date, state, district, disability group, age band and support class. Repeated keys must agree on both measures. Sorting the keys makes reruns byte-identical. A temporary file in the destination directory lets one rename publish the complete result.
+
+This small contract intentionally rejects suppressed or missing values. Real national extracts need explicit suppression rules and completeness checks before publication. Passing these tests cannot prove a release contains every expected group.
+
+## Architecture and boundaries
+
+```mermaid
+flowchart LR
+    A[NDIA public extracts] --> B[Checked-in snapshot]
+    B --> C[Python validation and deduplication]
+    C --> D[Atomic local CSV]
+    A --> E[Optional batch download]
+    E --> F[Raw S3 bucket]
+    F --> G[pandas normalization and union]
+    G --> H[Processed S3 bucket]
+    H --> I[Spark trim and deduplication]
+    I --> J[Parquet]
+    J --> K[Analysis notebook]
 ```
 
-2.	Run the batch ETL script:
-```bash
-cd src
-python batch_etl.py
+The two paths are independent. The cloud prototype does not yet enforce the local contract.
+
+- [Terraform](infrastructure) defines two S3 buckets. Use a unique project name, private state storage and your own access policy before deployment. Terraform state can contain operational details. Never commit it.
+- [Batch ingestion](src/batch_etl.py) uses `RAW_BUCKET` and `PROCESSED_BUCKET`. It tags rows by source before concatenating extracts. Verify actual reporting dates against the files because legacy source labels can disagree with their content.
+- [Spark](src/spark_transform.py) needs an S3A-enabled runtime. It overwrites the output prefix and trims every column as text. Restore explicit measure types before numerical analysis.
+- [The notebook](notebooks/data_analysis.ipynb) illustrates exploratory analysis. The Python packages in `requirements.txt` are for the optional cloud and notebook paths only.
+
+## Deployment considerations
+
+The batch prototype can skip failed downloads and fill missing numeric values with zero. That can hide missing releases or distort suppressed counts. Before scheduling, retain separate tables by source grain, preserve nulls, validate every expected file and record input checksums. Partition larger Parquet tables by source and reporting date. Publish a manifest only after validation and retain the previous version for rollback.
+
+Storage grows with retained snapshots. The batch path also downloads raw objects again, adding requests and transfer. Use small local fixtures during development, compact small partitions and terminate idle compute. No cloud cost or performance measurements are claimed here.
+
+CI checks the offline path and rejects tracked state files. The infrastructure checks can also run without creating cloud resources.
+
+```sh
+terraform -chdir=infrastructure fmt -check
+terraform -chdir=infrastructure init -backend=false -input=false -lockfile=readonly
+terraform -chdir=infrastructure validate
 ```
-This script downloads CSV from [dataresearch.ndis.gov.au](https://dataresearch.ndis.gov.au/), uploads raw data to the raw data bucket, cleans/transforms with Pandas, then writes processed data to the processed bucket.
-
-## Spark & Predictive Modeling
-
-Local (PySpark)
-
-1.	Ensure PySpark is installed:
-  ```bash
-  pip install pyspark
-```
-2.	Run the Spark transform:
-  ```bash
-  spark-submit spark_transform.py
-```
-Reads raw/processed S3 buckets, does large-scale transformations, and writes Parquet back to S3.
-
-3.	Predictive Model
-	•	For example, local_analysis.py or ndis_dashboard_and_prediction.ipynb demonstrates how to train a simple Spark ML regression (using columns with zero missing data).
-

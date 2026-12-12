@@ -1,0 +1,9 @@
+RprtDt,StateCd,SrvcDstrctNm,DsbltyGrpNm,AgeBnd,SuppClass,AvgAnlsdCmtdSuppBdgt,ActvPrtcpnt
+30SEP2024,ALL,ALL,ABI,0 to 6,ALL,"127,000.00",125
+30SEP2024,ALL,ALL,ABI,0 to 6,Capital,"25,000.00",79
+30SEP2024,ALL,ALL,ABI,0 to 6,Core,"70,000.00",117
+30SEP2024,ALL,ALL,ABI,0 to 6,CapacityBuilding,"46,000.00",124
+30SEP2024,ALL,ALL,Autism,0 to 6,ALL,"32,000.00",14901
+30SEP2024,ALL,ALL,Autism,0 to 6,Capital,"7,000.00",862
+30SEP2024,ALL,ALL,Autism,0 to 6,Core,"6,000.00",12204
+30SEP2024,ALL,ALL,Autism,0 to 6,CapacityBuilding,"27,000.00",14875
