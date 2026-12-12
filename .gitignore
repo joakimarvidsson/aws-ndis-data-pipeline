@@ -10,3 +10,8 @@ notebooks/outputs/
 .env
 .env.*
 !.env.example
+*.tfvars
+*.tfvars.json
+*.tfplan
+terraform.tfstate.d/
+crash*.log
